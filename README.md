@@ -33,7 +33,7 @@ It sits in the macOS menu bar, shows whether your local Hermes gateway is health
 
 ## What it does
 
-- Menu bar icon shows state by **shape and color**: filled bolt in green (online/healthy), outline bolt in orange (degraded), slashed bolt in red (offline/stopped), ellipsis in gray (checking).
+- Menu bar icon is a monochrome **H** monogram (adapts to light/dark menu bar) with a status badge: filled green dot (online/healthy), filled orange dot (degraded), red dot with slash (offline/stopped), gray ring (checking).
 - Checks every 5 seconds:
   - gateway API: `GET http://127.0.0.1:8642/health`
   - webapp: `GET http://127.0.0.1:9120/api/health`
@@ -92,10 +92,10 @@ Environment variables can be set for the app via `launchctl setenv` or a wrapper
 
 | State | Meaning |
 |---|---|
-| Running (filled green bolt) | gateway health OK, webapp health OK, launchd job running (or not observable) |
-| Degraded (outline orange bolt) | some components are down, or the gateway is healthy but the launchd job is not running |
-| Stopped (slashed red bolt) | gateway, webapp, and launchd are all down |
-| Checking (gray ellipsis) | first probe still in flight |
+| Running (H + green dot) | gateway health OK, webapp health OK, launchd job running (or not observable) |
+| Degraded (H + orange dot) | some components are down, or the gateway is healthy but the launchd job is not running |
+| Stopped (H + red dot with slash) | gateway, webapp, and launchd are all down |
+| Checking (H + gray ring) | first probe still in flight |
 
 If you run Hermes without the webapp or API server enabled, the corresponding line shows down and the overall state is Degraded; this is expected. Contributions for configurable component expectations welcome.
 
@@ -115,6 +115,7 @@ Quit from the menu, then remove `~/Applications/HermesMenuBar.app` (and turn off
 ## Design notes
 
 - Native AppKit `NSStatusItem`, `NSMenu`, `URLSession`, `Process`; no Electron, no Python runtime, no third-party packages.
+- Status icon is drawn in code (`StatusIcon.makeImage`) as a monochrome H monogram plus a colored badge; `HermesMenuBar --render-preview docs/states-preview.png` regenerates the preview sheet from the same drawing code.
 - Built into an ad-hoc-signed `.app` bundle by `build.sh`; app icon in `Resources/AppIcon.icns`.
 - `--check`/`--json` exit codes are based on gateway health; `launchd` is reported as an additional signal (a healthy gateway without launchd shows `degraded`).
 

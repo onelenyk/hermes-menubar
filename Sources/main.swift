@@ -47,6 +47,157 @@ struct Snapshot {
     }
 }
 
+// MARK: - Status icon
+
+enum StatusIcon {
+    /// Draws a monochrome "H" mark plus a colored status badge. The mark follows
+    /// the menu bar appearance (white on dark, black on light); the badge shows
+    /// online (filled green), degraded (filled orange), offline (red with slash),
+    /// or checking (gray ring).
+    static func makeImage(for overall: OverallStatus, appearance: NSAppearance, pointSize: NSSize = NSSize(width: 19, height: 18), scale: CGFloat = 2) -> NSImage? {
+        let pixelWidth = max(1, Int(pointSize.width * scale))
+        let pixelHeight = max(1, Int(pointSize.height * scale))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = pointSize
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.shouldAntialias = true
+
+        let sx = pointSize.width / 19.0
+        let sy = pointSize.height / 18.0
+        let transform = NSAffineTransform()
+        transform.scaleX(by: sx, yBy: sy)
+        transform.concat()
+
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let glyphColor: NSColor = isDark ? .white : .black
+
+        // Stylized H monogram (rounded bars).
+        glyphColor.setFill()
+        for bar in [
+            NSRect(x: 1.8, y: 3.8, width: 2.7, height: 11.0),
+            NSRect(x: 8.3, y: 3.8, width: 2.7, height: 11.0),
+            NSRect(x: 3.0, y: 8.1, width: 6.8, height: 2.4),
+        ] {
+            NSBezierPath(roundedRect: bar, xRadius: 1.2, yRadius: 1.2).fill()
+        }
+
+        // Status badge.
+        let center = NSPoint(x: 14.4, y: 4.5)
+        let radius: CGFloat = 3.1
+        let dotRect = NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+
+        switch overall {
+        case .checking:
+            let ring = NSBezierPath(ovalIn: dotRect.insetBy(dx: 0.9, dy: 0.9))
+            ring.lineWidth = 1.8
+            NSColor.secondaryLabelColor.setStroke()
+            ring.stroke()
+        case .healthy, .degraded:
+            overall.color.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+        case .down:
+            overall.color.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            let slash = NSBezierPath()
+            slash.move(to: NSPoint(x: center.x - 2.2, y: center.y - 2.2))
+            slash.line(to: NSPoint(x: center.x + 2.2, y: center.y + 2.2))
+            slash.lineWidth = 1.4
+            slash.lineCapStyle = .round
+            glyphColor.setStroke()
+            slash.stroke()
+        }
+
+        NSGraphicsContext.restoreGraphicsState()
+
+        let image = NSImage(size: pointSize)
+        image.addRepresentation(rep)
+        image.isTemplate = false
+        return image
+    }
+
+    static func renderPreview(to path: String) -> Bool {
+        let width: CGFloat = 1180
+        let height: CGFloat = 360
+        let canvas = NSImage(size: NSSize(width: width, height: height))
+        canvas.lockFocus()
+
+        let bg = NSGradient(colors: [
+            NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.13, alpha: 1.0),
+            NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.20, alpha: 1.0),
+        ])!
+        bg.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
+
+        func drawText(_ string: String, in rect: NSRect, font: NSFont, color: NSColor) {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
+            (string as NSString).draw(in: rect, withAttributes: attrs)
+        }
+
+        drawText("Hermes Menu Bar — status states", in: NSRect(x: 0, y: 312, width: width, height: 32), font: .systemFont(ofSize: 22, weight: .bold), color: .white)
+
+        let dark = NSAppearance(named: .darkAqua) ?? NSAppearance.currentDrawing()
+        let states: [(overall: OverallStatus, title: String, subtitle: String, meaning: String)] = [
+            (.healthy, "Online", "healthy", "Gateway + Webapp up, launchd running"),
+            (.degraded, "Degraded", "partial", "Some component down or no launchd job"),
+            (.down, "Offline", "stopped", "Gateway, Webapp and launchd down"),
+            (.checking, "Checking", "starting", "First probe still in flight"),
+        ]
+        let cardWidth: CGFloat = 265
+        let cardHeight: CGFloat = 235
+        let gap: CGFloat = 18
+        let startX: CGFloat = (width - (cardWidth * 4 + gap * 3)) / 2
+        let cardY: CGFloat = 52
+
+        for (index, state) in states.enumerated() {
+            let x = startX + CGFloat(index) * (cardWidth + gap)
+            let cardRect = NSRect(x: x, y: cardY, width: cardWidth, height: cardHeight)
+            let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 18, yRadius: 18)
+            NSColor(calibratedWhite: 1.0, alpha: 0.06).setFill()
+            cardPath.fill()
+            NSColor(calibratedWhite: 1.0, alpha: 0.12).setStroke()
+            cardPath.lineWidth = 1
+            cardPath.stroke()
+
+            if let icon = makeImage(for: state.overall, appearance: dark, pointSize: NSSize(width: 84, height: 80), scale: 2) {
+                let iconRect = NSRect(x: x + (cardWidth - icon.size.width) / 2, y: cardY + 122, width: icon.size.width, height: icon.size.height)
+                icon.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            }
+
+            drawText(state.title, in: NSRect(x: x, y: cardY + 78, width: cardWidth, height: 26), font: .systemFont(ofSize: 19, weight: .semibold), color: state.overall.color)
+            drawText(state.subtitle, in: NSRect(x: x, y: cardY + 56, width: cardWidth, height: 20), font: .systemFont(ofSize: 13, weight: .medium), color: .secondaryLabelColor)
+            drawText(state.meaning, in: NSRect(x: x + 14, y: cardY + 14, width: cardWidth - 28, height: 38), font: .systemFont(ofSize: 12), color: NSColor(calibratedWhite: 0.82, alpha: 1.0))
+        }
+
+        drawText("H monogram + status badge; exact glyphs and colors used in the menu bar (shown enlarged).", in: NSRect(x: 0, y: 18, width: width, height: 22), font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+
+        canvas.unlockFocus()
+        guard let tiff = canvas.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return false }
+        do {
+            try png.write(to: URL(fileURLWithPath: path))
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 final class LockedBox<T> {
     private let lock = NSLock()
     private var stored: T
@@ -334,30 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func icon(for overall: OverallStatus) -> NSImage? {
-        // Distinct glyphs, not only color: filled = online, outline = degraded,
-        // slashed = offline, ellipsis = checking.
-        let symbolName: String
-        switch overall {
-        case .checking: symbolName = "ellipsis.circle"
-        case .healthy: symbolName = "bolt.circle.fill"
-        case .degraded: symbolName = "bolt.circle"
-        case .down: symbolName = "bolt.slash.circle.fill"
-        }
-        if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Hermes") {
-            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [overall.color]))
-            if let image = base.withSymbolConfiguration(config) {
-                image.isTemplate = false
-                return image
-            }
-        }
-        let image = NSImage(size: NSSize(width: 14, height: 14))
-        image.lockFocus()
-        overall.color.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 10, height: 10)).fill()
-        image.unlockFocus()
-        image.isTemplate = false
-        return image
+        let appearance = statusItem?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
+        return StatusIcon.makeImage(for: overall, appearance: appearance)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -573,8 +702,11 @@ let arguments = CommandLine.arguments
 if arguments.contains("--check") || arguments.contains("--json") {
     exit(HermesProbe.printCheck(asJSON: arguments.contains("--json")))
 }
+if let previewIndex = arguments.firstIndex(of: "--render-preview"), previewIndex + 1 < arguments.count {
+    exit(StatusIcon.renderPreview(to: arguments[previewIndex + 1]) ? 0 : 1)
+}
 if arguments.contains("--version") {
-    print("hermes-menubar 0.1.2")
+    print("hermes-menubar 0.1.3")
     exit(0)
 }
 
