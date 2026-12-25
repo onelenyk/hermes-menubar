@@ -55,6 +55,11 @@ final class LockedBox<T> {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
+    func mutate(_ body: (inout T) -> Void) {
+        lock.lock()
+        body(&stored)
+        lock.unlock()
+    }
 }
 
 // MARK: - Probes
@@ -84,6 +89,11 @@ enum HermesProbe {
     static var gatewayHealthURL: URL { apiBase.appendingPathComponent("health") }
     static var webappHealthURL: URL { webappBase.appendingPathComponent("api/health") }
 
+    static var launchdLabel: String {
+        let custom = ProcessInfo.processInfo.environment["HERMES_MENUBAR_LAUNCHD_LABEL"]
+        return (custom?.isEmpty == false) ? custom! : "ai.hermes.gateway"
+    }
+
     static func snapshot() -> Snapshot {
         let box = LockedBox(Snapshot())
         let group = DispatchGroup()
@@ -91,21 +101,21 @@ enum HermesProbe {
         group.enter()
         DispatchQueue.global(qos: .utility).async {
             let health = probe(url: gatewayHealthURL, okKey: "status", okValue: "ok")
-            box.value.gateway = health
+            box.mutate { $0.gateway = health }
             group.leave()
         }
 
         group.enter()
         DispatchQueue.global(qos: .utility).async {
             let health = probe(url: webappHealthURL, okKey: "ok", okValue: nil)
-            box.value.webapp = health
+            box.mutate { $0.webapp = health }
             group.leave()
         }
 
         group.enter()
         DispatchQueue.global(qos: .utility).async {
             let running = launchdRunning()
-            box.value.launchdRunning = running
+            box.mutate { $0.launchdRunning = running }
             group.leave()
         }
 
@@ -153,7 +163,7 @@ enum HermesProbe {
     static func launchdRunning() -> Bool? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        process.arguments = ["print", "gui/\(getuid())/ai.hermes.gateway"]
+        process.arguments = ["print", "gui/\(getuid())/\(launchdLabel)"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = Pipe()
@@ -209,7 +219,7 @@ enum HermesProbe {
                 process.environment = env
             } else {
                 process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-                process.arguments = ["kickstart", "-k", "gui/\(getuid())/ai.hermes.gateway"]
+                process.arguments = ["kickstart", "-k", "gui/\(getuid())/\(launchdLabel)"]
             }
             let pipe = Pipe()
             process.standardOutput = pipe
@@ -229,13 +239,42 @@ enum HermesProbe {
         }
     }
 
-    static func printCheck() -> Int32 {
+    static func printCheck(asJSON: Bool) -> Int32 {
         let snap = snapshot()
-        print("overall: \(snap.overall.label.lowercased())")
-        print("gateway: \(snap.gateway.ok ? "ok" : "down") (\(snap.gateway.message))\(snap.gateway.version.map { " version=" + $0 } ?? "") url=\(gatewayHealthURL.absoluteString)")
-        print("webapp: \(snap.webapp.ok ? "ok" : "down") (\(snap.webapp.message))\(snap.webapp.version.map { " version=" + $0 } ?? "") url=\(webappHealthURL.absoluteString)")
-        print("launchd: \(snap.launchdRunning.map { $0 ? "running" : "not running" } ?? "unknown")")
-        print("profiles: \(snap.profiles.count) (\(snap.profiles.joined(separator: ", ")))")
+        if asJSON {
+            let payload: [String: Any] = [
+                "overall": snap.overall.label.lowercased(),
+                "gateway": [
+                    "ok": snap.gateway.ok,
+                    "reachable": snap.gateway.reachable,
+                    "version": snap.gateway.version ?? NSNull(),
+                    "message": snap.gateway.message,
+                    "url": gatewayHealthURL.absoluteString,
+                ] as [String: Any],
+                "webapp": [
+                    "ok": snap.webapp.ok,
+                    "reachable": snap.webapp.reachable,
+                    "version": snap.webapp.version ?? NSNull(),
+                    "message": snap.webapp.message,
+                    "url": webappHealthURL.absoluteString,
+                ] as [String: Any],
+                "launchd": [
+                    "label": launchdLabel,
+                    "running": snap.launchdRunning ?? NSNull(),
+                ] as [String: Any],
+                "profiles": snap.profiles,
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+               let text = String(data: data, encoding: .utf8) {
+                print(text)
+            }
+        } else {
+            print("overall: \(snap.overall.label.lowercased())")
+            print("gateway: \(snap.gateway.ok ? "ok" : "down") (\(snap.gateway.message))\(snap.gateway.version.map { " version=" + $0 } ?? "") url=\(gatewayHealthURL.absoluteString)")
+            print("webapp: \(snap.webapp.ok ? "ok" : "down") (\(snap.webapp.message))\(snap.webapp.version.map { " version=" + $0 } ?? "") url=\(webappHealthURL.absoluteString)")
+            print("launchd: \(snap.launchdRunning.map { $0 ? "running" : "not running" } ?? "unknown") (\(launchdLabel))")
+            print("profiles: \(snap.profiles.count) (\(snap.profiles.joined(separator: ", ")))")
+        }
         return snap.gateway.ok ? 0 : 1
     }
 }
@@ -362,8 +401,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             addStatusItem("launchd: unknown")
         }
-        let profiles = snapshot.profiles.isEmpty ? "none" : snapshot.profiles.joined(separator: ", ")
-        addStatusItem("Profiles (\(snapshot.profiles.count)): \(profiles)")
+        let profilesItem = NSMenuItem(title: "Profiles (\(snapshot.profiles.count))", action: nil, keyEquivalent: "")
+        let profilesMenu = NSMenu()
+        if snapshot.profiles.isEmpty {
+            let empty = NSMenuItem(title: "No profiles found", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            profilesMenu.addItem(empty)
+        } else {
+            for profile in snapshot.profiles {
+                let item = NSMenuItem(title: profile, action: #selector(openProfileFolder(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = profile
+                profilesMenu.addItem(item)
+            }
+        }
+        profilesItem.submenu = profilesMenu
+        menu.addItem(profilesItem)
         if let checkedAt = snapshot.checkedAt {
             addStatusItem("Checked: \(Self.timeFormatter.string(from: checkedAt))")
         }
@@ -375,6 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addAction("Open Webapp", action: #selector(openWebapp), key: "o")
         addAction("Open Hermes Folder", action: #selector(openHermesFolder))
         addAction("Open Gateway Log", action: #selector(openGatewayLog))
+        addAction("Copy Status", action: #selector(copyStatus))
         addAction("Refresh Now", action: #selector(refreshNow), key: "r")
         let restart = NSMenuItem(title: isRestarting ? "Restarting Gateway…" : "Restart Gateway", action: #selector(restartGateway), keyEquivalent: "")
         restart.target = self
@@ -410,6 +464,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openHermesFolder() {
         NSWorkspace.shared.open(HermesProbe.home)
+    }
+
+    @objc private func openProfileFolder(_ sender: NSMenuItem) {
+        guard let profile = sender.representedObject as? String else { return }
+        let target = profile == "default" ? HermesProbe.home : HermesProbe.home.appendingPathComponent("profiles/\(profile)")
+        if FileManager.default.fileExists(atPath: target.path) {
+            NSWorkspace.shared.open(target)
+        }
+    }
+
+    @objc private func copyStatus() {
+        let snap = snapshot
+        let gateway = snap.gateway.ok ? "running\(snap.gateway.version.map { " v" + $0 } ?? "")" : "down"
+        let webapp = snap.webapp.ok ? "running\(snap.webapp.version.map { " v" + $0 } ?? "")" : "down"
+        let launchd = snap.launchdRunning.map { $0 ? "running" : "not running" } ?? "unknown"
+        let text = "Hermes: \(snap.overall.label)\nGateway API: \(gateway)\nWebapp: \(webapp)\nlaunchd (\(HermesProbe.launchdLabel)): \(launchd)\nProfiles: \(snap.profiles.joined(separator: ", "))"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        lastActionMessage = "Status copied to clipboard"
+        rebuildMenu()
     }
 
     @objc private func openGatewayLog() {
@@ -487,11 +561,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Entry point
 
 let arguments = CommandLine.arguments
-if arguments.contains("--check") {
-    exit(HermesProbe.printCheck())
+if arguments.contains("--check") || arguments.contains("--json") {
+    exit(HermesProbe.printCheck(asJSON: arguments.contains("--json")))
 }
 if arguments.contains("--version") {
-    print("hermes-menubar 0.1.0")
+    print("hermes-menubar 0.1.1")
     exit(0)
 }
 

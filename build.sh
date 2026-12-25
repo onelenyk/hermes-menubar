@@ -16,6 +16,9 @@ swiftc -O -swift-version 5 -target "$TARGET" \
     -o "$BIN" Sources/main.swift
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [ -f Resources/AppIcon.icns ]; then
+    cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 

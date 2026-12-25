@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: ./tests/test_check.sh
+      - name: Package app
+        run: ditto -c -k --sequesterRsrc --keepParent dist/HermesMenuBar.app HermesMenuBar.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HermesMenuBar-app
+          path: HermesMenuBar.app.zip
