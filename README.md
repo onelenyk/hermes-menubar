@@ -7,6 +7,8 @@ A tiny native macOS menu bar status app for [Hermes Agent](https://github.com/No
 
 It sits in the macOS menu bar, shows whether your local Hermes gateway is healthy, and gives one-click access to the webapp, logs, profiles, and gateway restart. Zero dependencies, zero configuration, no changes to Hermes itself.
 
+![Menu bar status states](docs/states-preview.png)
+
 ```
                  ┌───────────────────────────────┐
   menu bar:  ... │ ● Hermes — Running            │
