@@ -31,7 +31,7 @@ It sits in the macOS menu bar, shows whether your local Hermes gateway is health
 
 ## What it does
 
-- Colored menu bar icon: green (healthy), orange (degraded), red (stopped), gray (checking).
+- Menu bar icon shows state by **shape and color**: filled bolt in green (online/healthy), outline bolt in orange (degraded), slashed bolt in red (offline/stopped), ellipsis in gray (checking).
 - Checks every 5 seconds:
   - gateway API: `GET http://127.0.0.1:8642/health`
   - webapp: `GET http://127.0.0.1:9120/api/health`
@@ -90,10 +90,10 @@ Environment variables can be set for the app via `launchctl setenv` or a wrapper
 
 | State | Meaning |
 |---|---|
-| Running (green) | gateway health OK, webapp health OK, launchd job running (or not observable) |
-| Degraded (orange) | some components are down, or the gateway is healthy but the launchd job is not running |
-| Stopped (red) | gateway, webapp, and launchd are all down |
-| Checking (gray) | first probe still in flight |
+| Running (filled green bolt) | gateway health OK, webapp health OK, launchd job running (or not observable) |
+| Degraded (outline orange bolt) | some components are down, or the gateway is healthy but the launchd job is not running |
+| Stopped (slashed red bolt) | gateway, webapp, and launchd are all down |
+| Checking (gray ellipsis) | first probe still in flight |
 
 If you run Hermes without the webapp or API server enabled, the corresponding line shows down and the overall state is Degraded; this is expected. Contributions for configurable component expectations welcome.
 

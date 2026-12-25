@@ -334,7 +334,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func icon(for overall: OverallStatus) -> NSImage? {
-        if let base = NSImage(systemSymbolName: "bolt.circle.fill", accessibilityDescription: "Hermes") {
+        // Distinct glyphs, not only color: filled = online, outline = degraded,
+        // slashed = offline, ellipsis = checking.
+        let symbolName: String
+        switch overall {
+        case .checking: symbolName = "ellipsis.circle"
+        case .healthy: symbolName = "bolt.circle.fill"
+        case .degraded: symbolName = "bolt.circle"
+        case .down: symbolName = "bolt.slash.circle.fill"
+        }
+        if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Hermes") {
             let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [overall.color]))
             if let image = base.withSymbolConfiguration(config) {
@@ -565,7 +574,7 @@ if arguments.contains("--check") || arguments.contains("--json") {
     exit(HermesProbe.printCheck(asJSON: arguments.contains("--json")))
 }
 if arguments.contains("--version") {
-    print("hermes-menubar 0.1.1")
+    print("hermes-menubar 0.1.2")
     exit(0)
 }
 
