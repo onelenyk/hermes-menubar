@@ -357,6 +357,44 @@ enum HermesProbe {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Mint a one-use sign-in link via `hermes webapp --no-open` so the browser tab
+    /// gets the tab-scoped credential Hermes Webapp requires (bare `/` shows sign-in).
+    static func webappLaunchURL() -> URL? {
+        guard let executable = hermesExecutable() else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = ["webapp", "--no-open"]
+        var env = ProcessInfo.processInfo.environment
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+        env["HOME"] = homePath
+        env["PATH"] = "\(homePath)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        process.environment = env
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        let output = String(data: data, encoding: .utf8) ?? ""
+        for line in output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let range = trimmed.range(of: "http://"), trimmed.contains("/webapp/launch#ticket=") || trimmed.contains("/webapp/launch?ticket=") {
+                if let url = URL(string: String(trimmed[range.lowerBound...])) {
+                    return url
+                }
+            }
+            if trimmed.hasPrefix("http"), let url = URL(string: trimmed), url.absoluteString.contains("/webapp/launch") {
+                return url
+            }
+        }
+        return nil
+    }
+
     static func restartGateway(completion: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
@@ -597,7 +635,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openWebapp() {
-        NSWorkspace.shared.open(HermesProbe.webappBase)
+        lastActionMessage = "Opening Webapp…"
+        rebuildMenu()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let url = HermesProbe.webappLaunchURL()
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let url = url {
+                    NSWorkspace.shared.open(url)
+                    self.lastActionMessage = "Opened signed-in Webapp tab"
+                } else {
+                    NSWorkspace.shared.open(HermesProbe.webappBase)
+                    self.lastActionMessage = "Opened Webapp (sign-in may be required)"
+                }
+                let deadline = DispatchTime.now() + 2.0
+                DispatchQueue.main.asyncAfter(deadline: deadline) {
+                    self.refresh { self.lastActionMessage = nil }
+                }
+            }
+        }
     }
 
     @objc private func openHermesFolder() {
@@ -706,7 +762,7 @@ if let previewIndex = arguments.firstIndex(of: "--render-preview"), previewIndex
     exit(StatusIcon.renderPreview(to: arguments[previewIndex + 1]) ? 0 : 1)
 }
 if arguments.contains("--version") {
-    print("hermes-menubar 0.1.3")
+    print("hermes-menubar 0.1.4")
     exit(0)
 }
 

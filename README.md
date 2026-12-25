@@ -40,7 +40,7 @@ It sits in the macOS menu bar, shows whether your local Hermes gateway is health
   - launchd job `ai.hermes.gateway` (via `launchctl print`)
 - Lists local Hermes profiles (`~/.hermes/profiles/*` + `default` when `~/.hermes/config.yaml` exists) in a submenu; clicking a profile opens its folder.
 - Actions:
-  - Open Webapp (`⌘O`)
+  - Open Webapp (`⌘O`) — runs `hermes webapp --no-open` and opens the one-use launch link so the new browser tab is signed in (Hermes Webapp keeps its credential in tab sessionStorage; opening bare `http://127.0.0.1:9120` shows the sign-in screen)
   - Open `~/.hermes` in Finder
   - Open `~/.hermes/logs/gateway.log`
   - Copy Status (plain-text summary for bug reports)
